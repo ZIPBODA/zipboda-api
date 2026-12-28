@@ -18,6 +18,6 @@ export default {
     '!src/database/generated/**',
     '!src/database/seed.ts',
     '!src/**/*.cli.ts',
-    '!src/main.ts',
+    '!src/bootstrap.ts',
   ],
 };

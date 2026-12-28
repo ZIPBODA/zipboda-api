@@ -5,7 +5,7 @@
 | 항목 | 내용 |
 |------|------|
 | 문서명 | 백엔드 폴더 구조 — 모듈러 레이어드 아키텍처 |
-| 버전 | v1.1.1 |
+| 버전 | v1.1.2 |
 | 작성일 | 2026-07-27 |
 | 기반 문서 | https://docs.nestjs.com (외부 표준) |
 
@@ -16,6 +16,7 @@
 | v1.0.0 | 2026-07-27 | Claude | 신규 작성 — FE의 frontend-architecture(FSD)에 대응하는 BE 아키텍처 규칙 |
 | v1.1.0 | 2026-10-22 | Claude | §4 모듈 목록을 정의서(81건)에 맞춤 — 제거된 application(API-013~016·115/116)·showroom(API-050~052·140~143) 모듈 삭제, floorplan을 API-031/032·120~122로, subscription을 API-010~012·014/015·092·095·110~114로 정정(094는 notification) |
 | v1.1.1 | 2026-10-22 | Claude | §4 admin 모듈 범위에서 커머스(150~161)와 겹치던 API-151~159·'카테고리' 제외 → admin은 API-101·170/171·195(카테고리는 ERD 초안 D12 권장대로 ITF-007 고정 코드, API-157은 product 모듈의 브랜드 관리). v1.1.0 설명 보완 — application 모듈 중 013·016·115/116은 정의서에서 제거, 014/015(관심·신청함)는 제거가 아니라 subscription 모듈로 옮김 |
+| v1.1.2 | 2026-12-24 | Claude | §4 진입 파일을 `main.ts` → `bootstrap.ts`로(Vercel이 src/main 등을 직접 컴파일하며 경로 별칭을 풀지 못해, 루트 `server.js`가 nest build 결과 dist로 앱을 만들어 내보낸다) |
 
 ---
 
@@ -45,7 +46,7 @@ FE가 FSD로 단방향 의존을 강제하듯, BE는 **도메인 모듈 + 레이
 
 ```
 src/
-├── main.ts
+├── bootstrap.ts            로컬·서버 실행 진입(listen). Vercel은 루트 server.js가 dist 모듈로 앱을 만들어 내보낸다
 ├── app.module.ts
 ├── common/                 전역 공유 (도메인 미참조)
 │   ├── filters/            전역 예외 필터(ERR-* 매핑)
