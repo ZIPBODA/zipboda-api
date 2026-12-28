@@ -11,6 +11,16 @@ export const LH_API_URL = {
 export const LH_PAGE_SIZE = 100;
 export const LH_TIMEOUT_MS = 60_000;
 
+/** 미국에 있는 GitHub 실행기에서 부르면 네트워크 오류가 간헐적으로 나, 네트워크 오류와 일시적 서버 오류는 같은 실행에서 다시 부른다 */
+export const LH_TRANSIENT_MAX_RETRIES = 2;
+export const LH_TRANSIENT_RETRY_BASE_MS = 2_000;
+export const LH_TRANSIENT_HTTP_STATUSES: readonly number[] = [502, 503, 504];
+/**
+ * 이보다 오래 걸린 뒤 실패한 시도(시간 초과, 게이트웨이의 504 SERVICETIMEOUT 등)는 원천이 멈춘 것으로 보고 다시 부르지 않는다 —
+ * 공고마다 몇 분씩 붙잡히지 않게
+ */
+export const LH_TRANSIENT_SLOW_FAILURE_MS = 10_000;
+
 /** 목록 한 조합(지역×유형)이 이 쪽 수를 넘으면 원천 이상으로 보고 멈춘다(1만 건) */
 export const LH_MAX_LIST_PAGES = 100;
 

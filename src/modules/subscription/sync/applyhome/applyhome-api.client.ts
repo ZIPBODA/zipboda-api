@@ -1,3 +1,4 @@
+import { networkCauseOf } from '../network-error.js';
 import {
   APPLYHOME_API_URL,
   APPLYHOME_MAX_DETAIL_PAGES,
@@ -121,11 +122,7 @@ export class ApplyhomeApiClient {
         });
         text = await response.text();
       } catch (error) {
-        // 네트워크 오류 메시지에 요청 주소가 실릴 수 있어 오류 이름만 남긴다
-        throw new ApplyhomeApiError(
-          'NETWORK',
-          `청약홈 ${operation}에 닿지 못했다(${error instanceof Error ? error.name : 'unknown'})`,
-        );
+        throw new ApplyhomeApiError('NETWORK', `청약홈 ${operation}에 닿지 못했다(${networkCauseOf(error)})`);
       }
       // 경쟁률 API는 요청이 겹치면 429를 준다 — 쉬었다가 다시 부르고, 횟수를 넘기거나 오래 기다리라면 실패로 남겨 다음 실행에 맡긴다
       const wait = retryWaitOf(response, attempt);
