@@ -4,18 +4,22 @@ import { databaseLabelOf, parseSyncArgs, summaryLinesOf, syncUsageOf } from './s
 const NOW = new Date('2026-11-09T16:00:00Z');
 
 describe('수집 명령 인자', () => {
-  it('날짜를 주지 않으면 한국 날짜 기준 1년 전 달 초부터 오늘까지, 지오코딩은 켠다', () => {
+  it('날짜를 주지 않으면 한국 날짜 기준 1년 전 달 초부터 오늘까지, 지오코딩은 켜고 명령 실행(CLI)으로 기록한다', () => {
     expect(parseSyncArgs([], NOW)).toEqual({
       ok: true,
-      args: { from: '20251101', to: '20261110', full: false, geocode: true },
+      args: { from: '20251101', to: '20261110', full: false, geocode: true, trigger: 'CLI' },
     });
   });
 
   it('범위·전체 다시 받기·지오코딩 끄기를 받는다', () => {
     expect(parseSyncArgs(['--from=20260101', '--to=20260331', '--full', '--no-geocode'], NOW)).toEqual({
       ok: true,
-      args: { from: '20260101', to: '20260331', full: true, geocode: false },
+      args: { from: '20260101', to: '20260331', full: true, geocode: false, trigger: 'CLI' },
     });
+  });
+
+  it('예약 실행이 부르면 실행 이력에 SCHEDULE로 남긴다', () => {
+    expect(parseSyncArgs(['--scheduled'], NOW)).toMatchObject({ ok: true, args: { trigger: 'SCHEDULE' } });
   });
 
   it('없는 날짜·형식이 다른 날짜·뒤집힌 범위·모르는 인자는 거절한다', () => {
@@ -34,7 +38,7 @@ describe('수집 명령 인자', () => {
 
   it('사용법은 명령 이름을 넣어 보이고, 실행 요약은 상태·건수·좌표 멈춤 까닭을 보인다', () => {
     expect(syncUsageOf('sync:applyhome')).toBe(
-      'pnpm sync:applyhome [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode]',
+      'pnpm sync:applyhome [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode] [--scheduled]',
     );
     const lines = summaryLinesOf({
       runId: 'run-1',

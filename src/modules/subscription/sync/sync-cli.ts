@@ -1,6 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@/database/generated/client.js';
-import { SyncStatus, SyncTrigger } from '../constants.js';
+import { STALE_SYNC_RUN_MS, SyncStatus, SyncTrigger } from '../constants.js';
 import { serviceDateOf } from '@/common/time/service-date.js';
 import { KakaoGeocoder } from './geocode/kakao-geocoder.js';
 import { NoticeWriter } from './notice-writer.js';
@@ -16,9 +16,10 @@ const DEFAULT_LOOKBACK_YEARS = 1;
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
+const HOUR_MS = 60 * 60 * 1000;
 
 export const syncUsageOf = (command: string): string =>
-  `pnpm ${command} [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode]`;
+  `pnpm ${command} [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode] [--scheduled]`;
 
 export interface SyncArgs {
   /** 공고 게시일 범위 YYYYMMDD */
@@ -26,6 +27,7 @@ export interface SyncArgs {
   to: string;
   full: boolean;
   geocode: boolean;
+  trigger: SyncTrigger;
 }
 
 export type SyncArgsResult = { ok: true; args: SyncArgs } | { ok: false; reason: string };
@@ -46,11 +48,13 @@ export const parseSyncArgs = (argv: readonly string[], now: Date): SyncArgsResul
     to: `${year}${month}${day}`,
     full: false,
     geocode: true,
+    trigger: SyncTrigger.CLI,
   };
   for (const arg of argv) {
     const [name, value] = arg.split('=', 2);
     if (arg === '--full') args.full = true;
     else if (arg === '--no-geocode') args.geocode = false;
+    else if (arg === '--scheduled') args.trigger = SyncTrigger.SCHEDULE;
     else if ((name === '--from' || name === '--to') && value !== undefined) {
       if (!isCalendarDate(value)) return { ok: false, reason: `${name} 날짜는 YYYYMMDD여야 합니다: ${value}` };
       args[name === '--from' ? 'from' : 'to'] = value;
@@ -87,21 +91,18 @@ export interface SyncCommand {
   createRunner: (deps: SyncDependencies, serviceKey: string) => { run(options: SyncOptions): Promise<SyncSummary> };
 }
 
-/**
- * 수집을 한 번 돌리고 종료 코드를 돌려준다(관리자 화면·예약 실행이 생기기 전까지 개발 DB를 채우는 데 쓴다). 공공데이터포털
- * 키 하나로 LH·청약홈을 모두 부른다
- */
+/** 수집을 한 번 돌리고 종료 코드를 돌려준다. 공공데이터포털 키 하나로 LH·청약홈을 모두 부른다 */
 export const runSyncCommand = async ({ command, sourceLabel, createRunner }: SyncCommand): Promise<number> => {
   const parsed = parseSyncArgs(process.argv.slice(2), new Date());
   if (!parsed.ok) {
     console.error(`${parsed.reason}\n사용법: ${syncUsageOf(command)}`);
     return EXIT_USAGE;
   }
-  const { from, to, full, geocode } = parsed.args;
+  const { from, to, full, geocode, trigger } = parsed.args;
   const databaseUrl = process.env.DATABASE_URL;
   const serviceKey = process.env.PUBLIC_DATA_SERVICE_KEY;
   if (!databaseUrl || !serviceKey) {
-    console.error('.env에 DATABASE_URL과 PUBLIC_DATA_SERVICE_KEY가 있어야 합니다');
+    console.error('DATABASE_URL과 PUBLIC_DATA_SERVICE_KEY가 있어야 합니다(로컬은 .env, 예약 실행은 GitHub Secrets)');
     return EXIT_USAGE;
   }
   const kakaoKey = geocode ? process.env.KAKAO_REST_API_KEY : undefined;
@@ -123,13 +124,16 @@ export const runSyncCommand = async ({ command, sourceLabel, createRunner }: Syn
       },
       serviceKey,
     );
-    const summary = await runner.run({ trigger: SyncTrigger.CLI, from, to, full });
+    const summary = await runner.run({ trigger, from, to, full });
     console.log(summaryLinesOf(summary).join('\n'));
     if (summary.failed > 0 || summary.warnings > 0) console.log('실패·경고는 sync_failures(미해결)에서 확인합니다');
     return summary.status === SyncStatus.FAILED ? EXIT_FAILED : 0;
   } catch (error) {
     if (!(error instanceof SyncAlreadyRunningError)) throw error;
-    console.error(`${sourceLabel} 수집이 이미 돌고 있습니다. 끝난 뒤 다시 실행하세요`);
+    console.error(
+      `${sourceLabel} 수집이 이미 돌고 있거나, 중간에 끊긴 실행이 아직 RUNNING으로 남아 있습니다` +
+        `(끊긴 실행은 ${STALE_SYNC_RUN_MS / HOUR_MS}시간이 지나면 다음 실행이 정리합니다)`,
+    );
     return EXIT_FAILED;
   } finally {
     await prisma.$disconnect();
