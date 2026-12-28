@@ -51,7 +51,7 @@ const pointOf = (document: unknown): GeoPoint | null => {
   return valid ? { lat, lng } : null;
 };
 
-/** 카카오 로컬 주소 검색(REST). 키는 서버 .env에만 둔다(NEXT_PUBLIC_으로 내보내지 않는다) */
+/** 카카오 로컬 주소 검색(REST). 키는 비밀값으로만 둔다 — 로컬 .env·GitHub Secrets(NEXT_PUBLIC_으로 내보내지 않는다) */
 export class KakaoGeocoder implements Geocoder {
   constructor(
     private readonly restKey: string,

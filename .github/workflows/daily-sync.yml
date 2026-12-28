@@ -1,0 +1,65 @@
+name: 매일 공고 수집
+
+# API는 Vercel 함수라 서버 안에서 예약 작업을 돌릴 수 없어 여기서 수집 명령을 부른다
+on:
+  schedule:
+    # 매일 06:17(KST). 정각에는 GitHub 예약 실행이 몰려 늦어지거나 빠지기 쉽다
+    - cron: '17 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 같은 원천을 동시에 돌리면 뒤의 실행이 '이미 돌고 있다'로 실패하므로, 겹치면 앞의 실행이 끝날 때까지 기다린다
+concurrency:
+  group: daily-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # 운영 DB에 쓰므로 검토를 거쳐 머지된 코드만 돌린다 — 수동 실행에서 다른 브랜치를 골라도 돌지 않는다
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # 원천마다 2시간이 지나면 남은 공고를 다음 실행에 넘기고 끝내므로(SYNC_RUN_TIME_BUDGET_MS) LH·청약홈을 이어 돌려도 이 안에 끝난다
+    timeout-minutes: 300
+    # 비밀값은 설치·외부 액션에 넘기지 않고 쓰는 단계에만 준다
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 공개 저장소라 실행 로그를 누구나 본다. Secrets는 값 전체(와 그 인코딩)가 나올 때만 가려져, 수집 명령·Prisma가 찍는 DB 호스트와
+      # 사용자 이름을 따로 가린다. 주소를 읽지 못하면 Node 오류가 주소 원문을 찍으므로 오류 출력은 버리고 멈춘다
+      - name: DB 호스트 가리기
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if ! parts=$(node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.hostname, u.username)' 2>/dev/null); then
+            echo "::error::DATABASE_URL 비밀값이 없거나 주소로 읽히지 않는다"
+            exit 1
+          fi
+          read -r host user <<< "$parts"
+          echo "::add-mask::$host"
+          if [ -n "$user" ]; then echo "::add-mask::$user"; fi
+      # 운영 DB 마이그레이션은 사람이 적용한다 — 이 커밋의 마이그레이션이 아직 적용되지 않았으면 수집하지 않고 실패로 알린다
+      - name: 운영 DB 마이그레이션 확인
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm exec prisma migrate status
+      # LH를 먼저 돌려야 청약홈 공고 가운데 LH API에도 있는 것이 새로 생기지 않고 LH 공고에 이어진다(ERD §5 규칙 19).
+      # 그래서 LH가 실패하면 청약홈은 돌지 않는다. 수동 실행은 예약 실행과 구분되게 실행 이력에 CLI로 남긴다
+      - name: LH 수집
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PUBLIC_DATA_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+        run: pnpm sync:lh ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+      - name: 청약홈 수집
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PUBLIC_DATA_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+        run: pnpm sync:applyhome ${{ github.event_name == 'schedule' && '--scheduled' || '' }}

@@ -9,11 +9,12 @@ import { mergeByComplex, writeSubscriptions, type ResolvedListing } from './subs
 import { mergeWarnings } from './warnings.js';
 
 /**
- * 매입임대 공고는 건물이 100곳을 넘어 칸마다 쓰는 데 수 초가 걸린다 — 기본 5초로는 큰 공고가 끊긴다.
+ * 매입임대 공고는 건물이 100곳을 넘어 칸마다 보내는 쿼리가 3천 번 가까이 된다. 매일 수집은 미국에 있는 GitHub 실행기에서
+ * 싱가포르 Neon까지 쿼리마다 200~300ms를 왕복해, 큰 공고는 저장에 10~15분이 걸린다.
  * 다른 트랜잭션의 키 잠금을 기다리는 시간도 이 안에 든다(Prisma의 maxWait는 트랜잭션을 여는 데까지만 센다)
  */
-const WRITE_TIMEOUT_MS = 60_000;
-/** 키 잠금을 이보다 오래 기다리면 DB가 멈추게 한다 — 남은 시간으로 저장을 끝낼 수 있게 timeout의 절반 */
+const WRITE_TIMEOUT_MS = 20 * 60_000;
+/** 키 잠금은 이보다 오래 기다리지 않는다 — 막히면 이 공고만 실패로 남기고 다음 실행에 다시 받는다 */
 const LOCK_TIMEOUT = '30s';
 /** 동시에 도는 수집이 연결 풀을 기다리는 시간(기본 2초) */
 const WRITE_MAX_WAIT_MS = 10_000;
