@@ -2,7 +2,7 @@
 //   1) 측정용 DB: docker exec zipboda-postgres psql -U zipboda -d postgres -c "CREATE DATABASE zipboda_perf"
 //      DATABASE_URL을 zipboda_perf로 바꿔 pnpm db:deploy
 //   2) 데이터: docker exec -i zipboda-postgres psql -U zipboda -d zipboda_perf -v n=10000 < test/perf/generate-subscriptions.sql
-//   3) 서버: pnpm build 후 PORT=4001 DATABASE_URL=<zipboda_perf> node dist/main.js
+//   3) 서버: pnpm build 후 PORT=4001 DATABASE_URL=<zipboda_perf> node dist/bootstrap.js
 //   4) 측정: node test/perf/measure-list-latency.mjs http://localhost:4001/api [동시요청수=10] [요청수=200]
 //   끝나면 zipboda_perf를 지운다. 기준선은 docs/ZIPBODA_erd_v0.1.md §7 미결 5
 const [base = 'http://localhost:4001/api', concurrencyArg = '10', countArg = '200'] = process.argv.slice(2);

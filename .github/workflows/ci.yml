@@ -49,4 +49,16 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      # Vercel(@vercel/nestjs 33)은 src/main·app·index·server와 루트 main·app·index 가운데 @nestjs/core를 부르는 파일을 server.js보다
+      # 먼저 진입점으로 고르고, 그런 파일은 경로 별칭을 못 풀어 배포가 깨진다. 진입점은 테스트가 부르지 않아 dist 모듈 이름이 바뀌어도
+      # 배포 뒤에야 드러나므로 여기서 불러 본다(초기화는 DB에 접속하지 않는다)
+      - name: Vercel 진입점(server.js) 확인
+        run: |
+          for f in src/{main,app,index,server}.{js,cjs,mjs,ts,cts,mts} {main,app,index}.{js,cjs,mjs,ts,cts,mts}; do
+            if [ -f "$f" ] && grep -qE "(from|require|import)\s*\(?\s*['\"]@nestjs/core['\"]" "$f"; then
+              echo "::error file=$f::$f가 @nestjs/core를 불러 Vercel이 server.js 대신 진입점으로 고른다"
+              exit 1
+            fi
+          done
+          node --input-type=module -e "const { default: handler } = await import('./server.js'); if (typeof handler !== 'function') throw new Error('server.js가 요청 처리 함수를 내보내지 않는다'); process.exit(0);"
       - run: pnpm test:e2e
