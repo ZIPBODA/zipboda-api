@@ -5,9 +5,9 @@
 | 항목 | 내용 |
 |------|------|
 | 문서명 | 집보다(Zipboda) API 계약 차이 기록 (구현 ↔ API 및 인터페이스 정의서) |
-| 버전 | v0.6.0 |
+| 버전 | v0.7.0 |
 | 작성일 | 2026-10-22 |
-| 기반 문서 | ../zipboda-web/docs/ZIPBODA_API 및 인터페이스 정의서_v0.1.xlsx, ../zipboda-web/src/entities/subscription/model/types.ts, ../zipboda-web/src/entities/subscription/config/constants.ts, ../zipboda-web/src/entities/subscription/api/subscriptionMapper.ts, /src/modules/subscription/dto/subscription-filter.request.ts, /src/modules/subscription/dto/subscription-list.response.ts, /src/modules/subscription/dto/subscription-detail.response.ts, /src/modules/subscription/dto/search.request.ts, /src/modules/subscription/dto/search.response.ts, /src/modules/subscription/dto/floorplan-detail.response.ts, /src/modules/auth/dto/auth.request.ts, /src/modules/auth/dto/auth.response.ts, ../zipboda-web/src/features/search/lib/search.ts, ../zipboda-web/src/features/search/lib/createSearchIndex.ts, ../zipboda-web/src/shared/lib/searchQuery.ts, /docs/ZIPBODA_erd_v0.1.md |
+| 기반 문서 | ../zipboda-web/docs/ZIPBODA_API 및 인터페이스 정의서_v0.1.xlsx, ../zipboda-web/src/entities/subscription/model/types.ts, ../zipboda-web/src/entities/subscription/config/constants.ts, ../zipboda-web/src/entities/subscription/api/subscriptionMapper.ts, /src/modules/subscription/dto/subscription-filter.request.ts, /src/modules/subscription/dto/subscription-list.response.ts, /src/modules/subscription/dto/subscription-detail.response.ts, /src/modules/subscription/dto/search.request.ts, /src/modules/subscription/dto/search.response.ts, /src/modules/subscription/dto/floorplan-detail.response.ts, /src/modules/auth/dto/auth.request.ts, /src/modules/auth/dto/auth.response.ts, /src/modules/auth/dto/profile.request.ts, /src/modules/auth/dto/profile.response.ts, ../zipboda-web/src/features/search/lib/search.ts, ../zipboda-web/src/features/search/lib/createSearchIndex.ts, ../zipboda-web/src/shared/lib/searchQuery.ts, /docs/ZIPBODA_erd_v0.1.md |
 
 ### 변경 이력
 
@@ -21,6 +21,7 @@
 | v0.4.1 | 2026-11-24 | Claude | §4.1 `size` 조건의 단지 면적 범위 사용을 '주택형이 없을 때'에서 '면적을 아는 주택형이 없을 때'로 고침(ERD v0.3.16 §5 규칙 11 ④, 미결 15) |
 | v0.5.0 | 2026-11-25 | Claude | 정의서 v0.6(2026-11-25)에 v0.4.1까지 모은 차이를 모두 옮기고 해당 행을 지움(§2 규칙) — §3 공통 → 정의서 머리말·ITF-016(오류 응답 `{code, message}`)·ITF-017(날짜 `YYYY-MM-DD`·입주 `YYYY-MM`)·ITF-002 비고(Asia/Seoul)·API-010 키-값 의미(목록 단위·대상·빈 값·ERR-005 조건). §4.1·4.2·4.3·4.5·4.6 → API-010·011·012·095·031 행(Request·Response·키-값 의미·인터페이스/오류코드 ID·연관 화면). §4.4 → API-017(`GET /api/subscriptions/filter-options`) 신규. §5 → ITF-014 전용면적 구간·ITF-015 청약 정렬 신규(ITF-003은 API-094, ITF-010은 API-040·060·070이 함께 써서 바꾸지 않고 비고만 보완). web과 다른 점(모르는 `size`·`sort` 무시, 저장된 글자의 공백 정리, `q` 중복 시 첫 값, 검색 동순위 카탈로그 순서)은 web이 목록·검색을 API로 받게 되면서(web #52, `toFilterQuery`·`sortOf`가 모르는 값을 걸러 보낸다) 차이가 아니게 되어 지움. 지도 핀 응답 크기 기록은 ERD 미결 6에 있어 지움. §6 체크리스트 완료 표시(web 매퍼는 web #52에서 반영), 남은 일을 §3으로 모음(검색 종류 섞기 S6, web `noticeTitle` 표시, API-031 방별 치수). 기반 문서에 web 매퍼 추가 |
 | v0.6.0 | 2026-11-27 | Claude | S1-b(이메일 가입·로그인·토큰·내 정보) 구현 차이를 §3으로 추가 — API-001 입력 정리·검사(이메일 소문자, 휴대폰 숫자만·010/011/016~019, 이름 1~50자, 비밀번호 8~64자·영문·숫자·특수문자, 필수 약관 3종 true)와 201 응답, API-002 `user` 모양·잠금 ERR-012, API-004 본문 없이 로그인 묶음 폐기, API-005 응답에 `refreshToken` 추가(회전)·ERR-006만, API-008 `user`·`roles` 모양, 인증 실패 오류코드(ERR-003·006). 남은 일 §3→§4, 체크리스트 §4→§5. 기반 문서에 인증 DTO 추가. 독립 리뷰 반영 — 잠금이 동시 요청에도 다섯 번까지만 검사, 재사용 30초 유예는 몇 번이든·폐기된 토큰이 있는 묶음은 전부 ERR-006, 형식 오류 ERR-005(로그인·재발급), 재설정 해제는 S1-c, 체크리스트의 남은 일 절 번호 |
+| v0.7.0 | 2026-12-29 | Claude | S1-c 구현 차이를 §3.6~3.9로 추가 — 비밀번호 재설정 링크 요청 `POST /api/auth/password/reset-request` 신규(같은 응답·1분/1시간 제한도 같은 응답(ERR-012 없음)·개발용 발송·발송 실패도 같은 응답), API-006 요청을 휴대폰 인증 대신 메일 링크 토큰 `{ token, newPassword }`로·효과(다른 링크·모든 로그인 끊기·잠금 해제), API-090 응답을 web 프로필 항목으로(`notifications`는 S2), API-091 요청을 web 수정 칸 `{ nickname, phone, bio, interests }`로·입력 규칙(빈 칸·null 휴대폰은 그대로, null 자기소개는 비움)·번호가 바뀌면 인증 비움. §3 머리말의 ERD 규칙 범위를 20~27로. 기반 문서에 프로필 DTO 추가 |
 
 ---
 
@@ -34,7 +35,7 @@
 
 ## 3. S1 회원·인증 — 정의서와 다른 점
 
-ERD v0.4 §2.2(사용자 결정·승인한 권장안)와 §5 규칙 20~26을 따른다. 오류코드는 공통 오류코드 정의서 그대로다 — 토큰이 없거나 잘못되면 ERR-003(E004·401), access·refresh가 만료됐거나 쓸 수 없으면 ERR-006(E007·401).
+ERD v0.4 §2.2(사용자 결정·승인한 권장안)와 §5 규칙 20~27을 따른다. 오류코드는 공통 오류코드 정의서 그대로다 — 토큰이 없거나 잘못되면 ERR-003(E004·401), access·refresh가 만료됐거나 쓸 수 없으면 ERR-006(E007·401).
 
 ### 3.1 API-001 `POST /api/auth/signup` — 회원가입
 
@@ -77,6 +78,42 @@ ERD v0.4 §2.2(사용자 결정·승인한 권장안)와 §5 규칙 20~26을 따
 |------|--------|------|
 | 응답 | `{ user: (object), roles: (array) }` | `user`는 API-002와 같은 모양, `roles`는 ITF-012 문자열 배열(예 `["CITIZEN"]`) — 토큰이 아니라 DB에서 읽어 역할이 바뀌면 바로 보인다 |
 | 실패 | ERR-003 | 토큰이 없거나 잘못되면 ERR-003, 만료면 ERR-006 |
+
+### 3.6 신규 `POST /api/auth/password/reset-request` — 비밀번호 재설정 링크 요청
+
+| 구분 | 정의서 | 구현 |
+|------|--------|------|
+| 정의서 | 없음 — **신규 등록 필요** | web 비밀번호 찾기(AUTH-03)가 이메일을 받아 재설정 링크를 보낸다(ERD §2.2 S1-5) |
+| 요청 | — | `{ email }` — 공백·대소문자를 정리한다. 이메일 형식이 아니면 ERR-005 |
+| 응답 | — | `data: null`. 회원이 없거나 카카오 전용(비밀번호 없음)이어도 같은 응답이다(가입 여부를 드러내지 않는다) |
+| 메일 | — | `{WEB_BASE_URL}/password/reset?token=…` 링크 — 30분 동안 한 번만 쓴다(WEB_BASE_URL에 하위 경로가 있으면 그 아래). 지금은 개발용 발송(로컬 서버 로그)이고, Vercel 배포는 메일 업체를 붙이기 전까지 보내지 않는다. 발송이 실패해도 응답은 같다 |
+| 제한 | — | 같은 회원에게 1분 안에 다시 요청하거나 1시간에 다섯 번을 보냈으면 보내지 않는다 — 응답은 같다(ERR-012를 주면 비밀번호가 있는 회원인지 드러난다). 동시에 와도 횟수를 넘겨 보내지 않는다 |
+| 권한 | — | 비회원·사용자·운영자·관리자 모두 |
+
+### 3.7 API-006 `POST /api/auth/password/reset` — 비밀번호 재설정
+
+| 구분 | 정의서 | 구현 |
+|------|--------|------|
+| 요청 | `{ phone*, verifyCode*, newPassword* }`(휴대폰 본인인증 후) | **`{ token, newPassword }`** — 메일 링크의 토큰(휴대폰 인증이 없다, ERD §2.2 S1-2·S1-5). 새 비밀번호 규칙은 가입(§3.1)과 같다 |
+| 응답 | (object\|null) | `data: null` |
+| 효과 | — | 링크를 쓰면 그 회원의 남은 링크도 못 쓰게 되고, 모든 기기의 로그인(refresh)이 끊기고, 로그인 잠금이 풀린다. 이미 발급한 access 토큰은 만료(15분)까지 남는다 |
+| 실패 | ERR-004·ERR-005 | 없거나 이미 쓴·만료된 토큰, 규칙에 맞지 않는 비밀번호는 ERR-005(비밀번호 규칙 오류로는 링크를 쓰지 않는다). ERR-004는 쓰지 않는다 |
+
+### 3.8 API-090 `GET /api/me/profile` — 프로필 조회
+
+| 구분 | 정의서 | 구현 |
+|------|--------|------|
+| 응답 | `{ name, email, phone, verified, notifications:{} }` | `{ name, email, phone, verified, nickname, bio, interests, avatarUrl }` — web 프로필 화면 항목. 이름·휴대폰은 본인에게만 주는 복호화한 원문, `verified`는 휴대폰 인증 여부(인증 화면이 없어 지금은 늘 false). `notifications`(알림 설정)는 S2에서 더한다 |
+| 실패 | ERR-003 | 토큰이 없거나 잘못되면 ERR-003, 만료면 ERR-006 |
+
+### 3.9 API-091 `PUT /api/me/profile` — 프로필 수정
+
+| 구분 | 정의서 | 구현 |
+|------|--------|------|
+| 요청 | `{ name, phone, notifications }` | **`{ nickname, phone, bio, interests }`** — web 프로필 수정 화면의 칸 전부. 이름·이메일은 바꾸지 않는다. 닉네임 1~20자, 자기소개 300자까지(빈 값이면 지운다), 관심 분야는 인테리어·청약·가구·리뷰·Q&A 가운데 겹치지 않게, 휴대폰은 가입과 같은 형식이고 빈 칸이나 null이면 지금 번호를 둔다(조회가 준 null을 그대로 보내도 된다) |
+| 응답 | (object\|null) | 수정한 프로필(API-090과 같은 모양) |
+| 효과 | 본인인증 상태 유지 | 번호가 바뀌면 휴대폰 인증(`verified`)을 비운다 — 인증은 번호에 붙는다 |
+| 실패 | ERR-003·ERR-005 | 같음 |
 
 ---
 
