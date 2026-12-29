@@ -33,9 +33,10 @@ export const envSchema = z
     JWT_ACCESS_SECRET: z.string().min(MIN_JWT_SECRET_LENGTH),
     PII_ENCRYPTION_KEY: base64Key('base64로 32바이트여야 합니다', (bytes) => bytes === AES_256_KEY_BYTES),
     PII_HASH_KEY: base64Key('base64로 32바이트 이상이어야 합니다', (bytes) => bytes >= MIN_HMAC_KEY_BYTES),
-    // 임시 LH 지역 진단(배포 계획 미결 12) 전용. 비어 있거나 잘못돼도 기동은 막지 않는다(비어 있으면 진단 경로가 닫힌다) — 확인 뒤 지운다
-    LH_PROBE_SECRET: z.string().optional(),
-    PUBLIC_DATA_SERVICE_KEY: z.string().optional(),
+    // 매일 예약 수집(Vercel Cron) 전용. 비어 있어도 기동은 막지 않는다 — 비밀값이 없으면 수집 경로가 닫히고, 카카오 키가 없으면 좌표만 건너뛴다
+    CRON_SECRET: z.string().optional(),
+    DATA_GO_KR_SERVICE_KEY: z.string().optional(),
+    KAKAO_REST_API_KEY: z.string().optional(),
   })
   // 한 키를 암호화와 HMAC 두 용도에 쓰지 않는다 — 한쪽 키가 새면 다른 쪽까지 함께 깨진다(ERD §5 규칙 21)
   .refine((env) => env.PII_HASH_KEY !== env.PII_ENCRYPTION_KEY, {

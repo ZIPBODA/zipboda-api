@@ -1,10 +1,9 @@
-name: 매일 공고 수집
+name: 공고 수집(수동)
 
-# API는 Vercel 함수라 서버 안에서 예약 작업을 돌릴 수 없어 여기서 수집 명령을 부른다
+# 매일 예약 수집은 Vercel Cron이 싱가포르에서 돌린다(vercel.json) — 미국 실행기에서는 일부 LH 공고가 날마다 10초에 끊겼다.
+# 여기는 사람이 고른 때에만 돈다: 시간 한도(Vercel 300초)를 넘는 긴 작업(모두 다시 받기 등)이나 예약이 빠진 날의 보충.
+# 미국 실행기라 일부 LH 공고는 여전히 네트워크로 실패할 수 있다
 on:
-  schedule:
-    # 매일 06:17(KST). 정각에는 GitHub 예약 실행이 몰려 늦어지거나 빠지기 쉽다
-    - cron: '17 21 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +11,7 @@ permissions:
 
 # 같은 원천을 동시에 돌리면 뒤의 실행이 '이미 돌고 있다'로 실패하므로, 겹치면 앞의 실행이 끝날 때까지 기다린다
 concurrency:
-  group: daily-sync
+  group: manual-sync
   cancel-in-progress: false
 
 jobs:
@@ -50,16 +49,16 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: pnpm exec prisma migrate status
       # LH를 먼저 돌려야 청약홈 공고 가운데 LH API에도 있는 것이 새로 생기지 않고 LH 공고에 이어진다(ERD §5 규칙 19).
-      # 그래서 LH가 실패하면 청약홈은 돌지 않는다. 수동 실행은 예약 실행과 구분되게 실행 이력에 CLI로 남긴다
+      # 그래서 LH가 실패하면 청약홈은 돌지 않는다. GitHub Secret 이름은 예전 그대로(PUBLIC_DATA_SERVICE_KEY) 두고 새 이름으로 넘긴다
       - name: LH 수집
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PUBLIC_DATA_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
-        run: pnpm sync:lh ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        run: pnpm sync:lh
       - name: 청약홈 수집
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          PUBLIC_DATA_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.PUBLIC_DATA_SERVICE_KEY }}
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
-        run: pnpm sync:applyhome ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        run: pnpm sync:applyhome

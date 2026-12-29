@@ -1,11 +1,4 @@
-import {
-  NoticeSourceName,
-  SYNC_REFRESH_ACTIVE_MS,
-  SYNC_RUN_TIME_BUDGET_MS,
-  SyncLevel,
-  SyncStage,
-  SyncStatus,
-} from '../../constants.js';
+import { NoticeSourceName, SYNC_REFRESH_ACTIVE_MS, SyncLevel, SyncStage, SyncStatus } from '../../constants.js';
 import { serviceDateOf } from '@/common/time/service-date.js';
 import type { NormalizationWarning } from '../normalized-notice.js';
 import { parseDate } from '../normalize-text.js';
@@ -16,6 +9,8 @@ import {
   messageOf,
   normalizeAndSave,
   correctionBatchesOf,
+  deferredMessageOf,
+  overBudgetFrom,
   processInPool,
   recordWarnings,
   statusOf,
@@ -88,8 +83,7 @@ export class ApplyhomeSyncRunner {
   async run(options: SyncOptions): Promise<SyncSummary> {
     const { recorder, log, now } = this.deps;
     const runId = await recorder.start(SOURCE, options.trigger);
-    const startedAt = now().getTime();
-    const overBudget = () => now().getTime() - startedAt > SYNC_RUN_TIME_BUDGET_MS;
+    const overBudget = overBudgetFrom(now, options);
     const summary = emptySummaryOf(runId);
     try {
       const { candidates, listSucceeded, listFailures } = await this.collect(options, summary);
@@ -115,11 +109,7 @@ export class ApplyhomeSyncRunner {
       summary.deferred = left.flat().length;
       await geocodeStep(this.deps, SOURCE, summary, overBudget);
       summary.status = statusOf(summary, listFailures);
-      await finishRun(
-        this.deps,
-        summary,
-        summary.deferred > 0 ? `시간 한도로 공고 ${summary.deferred}건을 다음 실행에 넘겼다` : null,
-      );
+      await finishRun(this.deps, summary, deferredMessageOf(summary.deferred));
       return summary;
     } catch (error) {
       summary.status = SyncStatus.FAILED;

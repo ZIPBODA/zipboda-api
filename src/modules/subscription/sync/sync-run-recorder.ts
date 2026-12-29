@@ -1,11 +1,12 @@
 import { Prisma, type PrismaClient } from '@/database/generated/client.js';
 import {
+  STALE_SCHEDULED_RUN_MS,
   STALE_SYNC_RUN_MS,
   SyncStatus,
+  SyncTrigger,
   type NoticeSourceName,
   type SyncLevel,
   type SyncStage,
-  type SyncTrigger,
 } from '../constants.js';
 import { jsonValueOf } from './json-value.js';
 import type { NormalizationWarning } from './normalized-notice.js';
@@ -39,8 +40,16 @@ export class SyncRunRecorder {
   /** 같은 원천은 한 번에 하나만 돈다(부분 UNIQUE). 오래 RUNNING으로 남은 실행은 비정상 종료로 보고 먼저 정리한다 */
   async start(source: NoticeSourceName, trigger: SyncTrigger): Promise<string> {
     const now = this.now();
+    const before = (ms: number) => new Date(now.getTime() - ms);
     await this.prisma.syncRun.updateMany({
-      where: { source, status: SyncStatus.RUNNING, startedAt: { lt: new Date(now.getTime() - STALE_SYNC_RUN_MS) } },
+      where: {
+        source,
+        status: SyncStatus.RUNNING,
+        OR: [
+          { startedAt: { lt: before(STALE_SYNC_RUN_MS) } },
+          { trigger: SyncTrigger.SCHEDULE, startedAt: { lt: before(STALE_SCHEDULED_RUN_MS) } },
+        ],
+      },
       data: {
         status: SyncStatus.FAILED,
         finishedAt: now,

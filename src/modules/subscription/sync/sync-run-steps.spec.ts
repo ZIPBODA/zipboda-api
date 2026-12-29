@@ -1,4 +1,5 @@
-import { correctionBatchesOf, processInPool } from './sync-run-steps.js';
+import { CRON_SYNC_TIME_BUDGET_MS, SYNC_RUN_TIME_BUDGET_MS } from '../constants.js';
+import { correctionBatchesOf, overBudgetFrom, processInPool } from './sync-run-steps.js';
 
 interface Row {
   key: string;
@@ -50,5 +51,28 @@ describe('일꾼 풀(processInPool)', () => {
     );
     expect(done).toEqual([1, 2]);
     expect(left).toEqual([3, 4]);
+  });
+});
+
+describe('시간 한도(overBudgetFrom)', () => {
+  const clockAt = (startMs: number) => {
+    const clock = { ms: startMs };
+    return { clock, now: () => new Date(clock.ms) };
+  };
+
+  it('실행마다 준 한도를 넘긴 뒤부터 넘겼다고 본다 — 예약 수집은 짧게, 명령 실행은 기본 2시간', () => {
+    const cron = clockAt(0);
+    const overCron = overBudgetFrom(cron.now, { timeBudgetMs: CRON_SYNC_TIME_BUDGET_MS });
+    cron.clock.ms = CRON_SYNC_TIME_BUDGET_MS;
+    expect(overCron()).toBe(false);
+    cron.clock.ms = CRON_SYNC_TIME_BUDGET_MS + 1;
+    expect(overCron()).toBe(true);
+
+    const cli = clockAt(0);
+    const overCli = overBudgetFrom(cli.now, {});
+    cli.clock.ms = CRON_SYNC_TIME_BUDGET_MS + 1;
+    expect(overCli()).toBe(false);
+    cli.clock.ms = SYNC_RUN_TIME_BUDGET_MS + 1;
+    expect(overCli()).toBe(true);
   });
 });
