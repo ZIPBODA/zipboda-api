@@ -1,0 +1,45 @@
+name: 매일 수집 점검
+
+# 매일 수집은 Vercel Cron이 돌리는데, Vercel 무료 요금제는 실패해도 알리지 않고 빠진 실행을 다시 돌리지도 않는다.
+# 운영 DB의 실행 이력을 읽어 오늘 LH·청약홈 수집이 없거나 실패면 이 워크플로가 실패한다 — GitHub 실패 메일이 알림이다.
+# 공개 저장소에서 60일 동안 커밋이 없으면 GitHub이 예약 워크플로를 끈다 — 그동안 수집은 돌아도 점검은 멈추니, 꺼졌으면 다시 켠다
+on:
+  schedule:
+    # 매일 09:17·12:17(KST) — LH(06시대)·청약홈(08시대) 예약이 끝난 뒤. GitHub 예약도 빠지거나 몇 시간 늦을 수 있어 두 번 본다.
+    # 정각에는 GitHub 예약 실행이 몰려 늦어지거나 빠지기 쉽다
+    - cron: '17 0 * * *'
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 공개 저장소라 실행 로그를 누구나 본다 — DB 호스트·사용자 이름을 가린다(manual-sync.yml과 같은 까닭)
+      - name: DB 호스트 가리기
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if ! parts=$(node -e 'const u = new URL(process.env.DATABASE_URL); console.log(u.hostname, u.username)' 2>/dev/null); then
+            echo "::error::DATABASE_URL 비밀값이 없거나 주소로 읽히지 않는다"
+            exit 1
+          fi
+          read -r host user <<< "$parts"
+          echo "::add-mask::$host"
+          if [ -n "$user" ]; then echo "::add-mask::$user"; fi
+      - name: 오늘 수집 확인
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm sync:check

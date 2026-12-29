@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@/database/generated/client.js';
 import {
   GEOCODE_BATCH_SIZE,
+  SYNC_RUN_TIME_BUDGET_MS,
   SyncLevel,
   SyncStage,
   SyncStatus,
@@ -36,7 +37,25 @@ export interface SyncOptions {
   to: string;
   /** 바뀌지 않은 공고도 상세를 다시 부른다 */
   full: boolean;
+  /** 이 시간을 넘기면 남은 공고·단지를 다음 실행에 넘긴다. 없으면 SYNC_RUN_TIME_BUDGET_MS(명령 실행) */
+  timeBudgetMs?: number;
 }
+
+const DEFERRED_MESSAGE_PREFIX = '시간 한도로 공고 ';
+
+/** 시간 한도로 넘긴 공고가 있으면 실행 기록에 남길 문구 — 점검(`pnpm sync:check`)이 이 문구로 넘긴 날을 알아본다 */
+export const deferredMessageOf = (deferred: number): string | null =>
+  deferred > 0 ? `${DEFERRED_MESSAGE_PREFIX}${deferred}건을 다음 실행에 넘겼다` : null;
+
+export const isDeferredMessage = (message: string | null): boolean =>
+  message?.startsWith(DEFERRED_MESSAGE_PREFIX) === true;
+
+/** 실행 시작부터 시간 한도를 넘겼는지 — 넘긴 뒤에는 새 공고·단지를 시작하지 않는다(하던 것은 마친다) */
+export const overBudgetFrom = (now: () => Date, options: Pick<SyncOptions, 'timeBudgetMs'>): (() => boolean) => {
+  const startedAt = now().getTime();
+  const budgetMs = options.timeBudgetMs ?? SYNC_RUN_TIME_BUDGET_MS;
+  return () => now().getTime() - startedAt > budgetMs;
+};
 
 export interface SyncSummary {
   runId: string;

@@ -1,4 +1,5 @@
-import { databaseLabelOf, parseSyncArgs, summaryLinesOf, syncUsageOf } from './sync-cli.js';
+import { databaseLabelOf, parseSyncArgs, syncUsageOf } from './sync-cli.js';
+import { summaryLinesOf } from './sync-launch.js';
 
 /** 한국 날짜로는 2026-11-10(UTC로는 아직 11-09) */
 const NOW = new Date('2026-11-09T16:00:00Z');
@@ -18,12 +19,14 @@ describe('수집 명령 인자', () => {
     });
   });
 
-  it('예약 실행이 부르면 실행 이력에 SCHEDULE로 남긴다', () => {
-    expect(parseSyncArgs(['--scheduled'], NOW)).toMatchObject({ ok: true, args: { trigger: 'SCHEDULE' } });
-  });
-
-  it('없는 날짜·형식이 다른 날짜·뒤집힌 범위·모르는 인자는 거절한다', () => {
-    for (const argv of [['--from=20260230'], ['--to=2026-03-01'], ['--from=20260401', '--to=20260301'], ['--fast']]) {
+  it('없는 날짜·형식이 다른 날짜·뒤집힌 범위·모르는 인자는 거절한다 — 예약 실행(SCHEDULE)은 Vercel Cron만 남긴다', () => {
+    for (const argv of [
+      ['--from=20260230'],
+      ['--to=2026-03-01'],
+      ['--from=20260401', '--to=20260301'],
+      ['--fast'],
+      ['--scheduled'],
+    ]) {
       expect(parseSyncArgs(argv, NOW)).toMatchObject({ ok: false });
     }
   });
@@ -38,7 +41,7 @@ describe('수집 명령 인자', () => {
 
   it('사용법은 명령 이름을 넣어 보이고, 실행 요약은 상태·건수·좌표 멈춤 까닭을 보인다', () => {
     expect(syncUsageOf('sync:applyhome')).toBe(
-      'pnpm sync:applyhome [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode] [--scheduled]',
+      'pnpm sync:applyhome [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode]',
     );
     const lines = summaryLinesOf({
       runId: 'run-1',

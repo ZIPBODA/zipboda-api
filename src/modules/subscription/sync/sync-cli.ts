@@ -1,25 +1,20 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@/database/generated/client.js';
 import { STALE_SYNC_RUN_MS, SyncStatus, SyncTrigger } from '../constants.js';
-import { serviceDateOf } from '@/common/time/service-date.js';
-import { KakaoGeocoder } from './geocode/kakao-geocoder.js';
-import { NoticeWriter } from './notice-writer.js';
-import { SyncAlreadyRunningError, SyncRunRecorder } from './sync-run-recorder.js';
+import { createSyncDependencies, defaultSyncRangeOf, summaryLinesOf } from './sync-launch.js';
+import { SyncAlreadyRunningError } from './sync-run-recorder.js';
 import type { SyncDependencies, SyncOptions, SyncSummary } from './sync-run-steps.js';
 
 /** 원천별 수집 명령(`pnpm sync:lh`·`pnpm sync:applyhome`)이 함께 쓰는 인자·출력·실행 흐름 */
 
 const COMPACT_DATE = /^(\d{4})(\d{2})(\d{2})$/;
 
-/** 예비입주자 모집 등은 게시 뒤 몇 달씩 접수해, 처음 실행이 접수 중인 공고를 빠뜨리지 않게 1년 전 달 초부터 본다 */
-const DEFAULT_LOOKBACK_YEARS = 1;
-
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const HOUR_MS = 60 * 60 * 1000;
 
 export const syncUsageOf = (command: string): string =>
-  `pnpm ${command} [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode] [--scheduled]`;
+  `pnpm ${command} [--from=YYYYMMDD] [--to=YYYYMMDD] [--full] [--no-geocode]`;
 
 export interface SyncArgs {
   /** 공고 게시일 범위 YYYYMMDD */
@@ -42,10 +37,8 @@ const isCalendarDate = (value: string): boolean => {
 
 /** 수집 명령 인자. 날짜를 주지 않으면 한국 날짜 기준으로 1년 전 달 초부터 오늘까지 */
 export const parseSyncArgs = (argv: readonly string[], now: Date): SyncArgsResult => {
-  const [year, month, day] = serviceDateOf(now).split('-');
   const args: SyncArgs = {
-    from: `${Number(year) - DEFAULT_LOOKBACK_YEARS}${month}01`,
-    to: `${year}${month}${day}`,
+    ...defaultSyncRangeOf(now),
     full: false,
     geocode: true,
     trigger: SyncTrigger.CLI,
@@ -54,7 +47,6 @@ export const parseSyncArgs = (argv: readonly string[], now: Date): SyncArgsResul
     const [name, value] = arg.split('=', 2);
     if (arg === '--full') args.full = true;
     else if (arg === '--no-geocode') args.geocode = false;
-    else if (arg === '--scheduled') args.trigger = SyncTrigger.SCHEDULE;
     else if ((name === '--from' || name === '--to') && value !== undefined) {
       if (!isCalendarDate(value)) return { ok: false, reason: `${name} 날짜는 YYYYMMDD여야 합니다: ${value}` };
       args[name === '--from' ? 'from' : 'to'] = value;
@@ -74,15 +66,6 @@ export const databaseLabelOf = (databaseUrl: string): string => {
   }
 };
 
-export const summaryLinesOf = (summary: SyncSummary): string[] => [
-  `결과 ${summary.status} (실행 ${summary.runId})`,
-  `목록 ${summary.listed}건 · 받음 ${summary.fetched}건 · 바뀌지 않아 건너뜀 ${summary.skipped}건 · 시간 한도로 다음 실행에 넘김 ${summary.deferred}건`,
-  `새 공고 ${summary.created}건 · 갱신 ${summary.updated}건 · 다른 공고에 참조로 이음 ${summary.referenced}건`,
-  `수집 범위 밖 ${summary.excluded}건 · 분류표에 없음 ${summary.unclassified}건 · 실패 ${summary.failed}건 · 경고 ${summary.warnings}건`,
-  `좌표 ${summary.geocoded}건 · 주소로 못 찾음 ${summary.notFound}건${summary.geocodeStopped === null ? '' : ` · 좌표 찾기 멈춤(${summary.geocodeStopped})`}`,
-  `단지 사진 주소 바꿈 ${summary.imagesResolved}건`,
-];
-
 export interface SyncCommand {
   /** package.json 스크립트 이름('sync:lh') */
   command: string;
@@ -100,9 +83,9 @@ export const runSyncCommand = async ({ command, sourceLabel, createRunner }: Syn
   }
   const { from, to, full, geocode, trigger } = parsed.args;
   const databaseUrl = process.env.DATABASE_URL;
-  const serviceKey = process.env.PUBLIC_DATA_SERVICE_KEY;
+  const serviceKey = process.env.DATA_GO_KR_SERVICE_KEY;
   if (!databaseUrl || !serviceKey) {
-    console.error('DATABASE_URL과 PUBLIC_DATA_SERVICE_KEY가 있어야 합니다(로컬은 .env, 예약 실행은 GitHub Secrets)');
+    console.error('DATABASE_URL과 DATA_GO_KR_SERVICE_KEY가 있어야 합니다(로컬은 .env, 수동 실행은 GitHub Secrets)');
     return EXIT_USAGE;
   }
   const kakaoKey = geocode ? process.env.KAKAO_REST_API_KEY : undefined;
@@ -114,14 +97,7 @@ export const runSyncCommand = async ({ command, sourceLabel, createRunner }: Syn
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   try {
     const runner = createRunner(
-      {
-        prisma,
-        writer: new NoticeWriter(prisma),
-        recorder: new SyncRunRecorder(prisma),
-        geocoder: kakaoKey ? new KakaoGeocoder(kakaoKey) : null,
-        now: () => new Date(),
-        log: (message) => console.log(message),
-      },
+      createSyncDependencies(prisma, kakaoKey, (message) => console.log(message)),
       serviceKey,
     );
     const summary = await runner.run({ trigger, from, to, full });

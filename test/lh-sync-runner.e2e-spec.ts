@@ -383,7 +383,7 @@ describe('LH 수집 실행 (e2e)', () => {
 
   it('같은 원천이 돌고 있으면 시작하지 않고, 오래 남은 RUNNING은 FAILED로 정리한 뒤 시작한다', async () => {
     const running = await prisma.syncRun.create({
-      data: { source: 'LH', trigger: 'SCHEDULE', status: 'RUNNING', startedAt: hoursAfter(-1) },
+      data: { source: 'LH', trigger: 'CLI', status: 'RUNNING', startedAt: hoursAfter(-1) },
     });
     const lh = new FakeLh().list('11', '06', fixture('permanent-multi-complex'));
 
