@@ -108,7 +108,7 @@ class FakeLh implements LhSource {
     if (unexpected !== undefined) throw unexpected;
     if (this.slowNotices.has(key)) await delay(SLOW_FETCH_MS);
     if (this.failingNotices.has(key))
-      throw new LhApiError('NETWORK', 'LH 상세 API에 닿지 못했다(TypeError ECONNRESET, 응답 전, 3번 시도)');
+      throw new LhApiError('NETWORK', 'LH 상세 API에 닿지 못했다(TypeError UND_ERR_SOCKET, 응답 전, 15초, 1번 시도)');
     const bundle = this.bundles.get(key);
     if (bundle === undefined) throw new Error(`테스트 목록에 없는 공고 ${key}`);
     return { ...bundle, queryRegion, notice };

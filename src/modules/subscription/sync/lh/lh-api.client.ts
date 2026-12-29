@@ -39,6 +39,15 @@ type SleepFn = (ms: number) => Promise<void>;
 
 const sleep: SleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const MS_PER_SECOND = 1_000;
+
+/**
+ * 시도마다 걸린 초('0·9·10초'). 원천이 몇 초 만에 끊는지가 원인을 좁히는 단서다. 내림이라 10초 이상(느린 실패, 다시 부르지
+ * 않음)과 표시가 어긋나지 않는다
+ */
+const durationsOf = (elapsedMs: readonly number[]): string =>
+  `${elapsedMs.map((ms) => Math.floor(ms / MS_PER_SECOND)).join('·')}초`;
+
 type LhApiName = keyof typeof LH_API_URL;
 
 /** 같은 공고의 상세는 되고 공급정보만 실패하기도 해(전국 매입임대의 SS_CODE N), 어느 API인지 기록에 남긴다 */
@@ -114,15 +123,15 @@ export class LhApiClient {
     const url = `${LH_API_URL[api]}?${new URLSearchParams({ serviceKey: this.serviceKey, ...params })}`;
     let text: string;
     let response: Response;
-    let attempts = 0;
+    const elapsedMs: number[] = [];
+    const waitBeforeRetry = () => this.sleepFn(LH_TRANSIENT_RETRY_BASE_MS * 2 ** (elapsedMs.length - 1));
     for (;;) {
-      attempts += 1;
       const startedAt = this.now();
       const timeout = AbortSignal.timeout(LH_TIMEOUT_MS);
       const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
       const canRetry = () =>
-        attempts <= LH_TRANSIENT_MAX_RETRIES &&
-        this.now() - startedAt < LH_TRANSIENT_SLOW_FAILURE_MS &&
+        elapsedMs.length <= LH_TRANSIENT_MAX_RETRIES &&
+        elapsedMs[elapsedMs.length - 1] < LH_TRANSIENT_SLOW_FAILURE_MS &&
         cancel?.aborted !== true;
       // 응답을 받기 전에 끊겼는지 본문을 받다 끊겼는지가 원인을 좁히는 단서라 함께 남긴다
       let stage = '응답 전';
@@ -131,20 +140,25 @@ export class LhApiClient {
         stage = '본문 중';
         text = await response.text();
       } catch (error) {
+        elapsedMs.push(this.now() - startedAt);
         if (canRetry()) {
-          await this.sleepFn(LH_TRANSIENT_RETRY_BASE_MS * 2 ** (attempts - 1));
+          await waitBeforeRetry();
           continue;
         }
         throw new LhApiError(
           'NETWORK',
-          `${label}에 닿지 못했다(${networkCauseOf(error)}, ${stage}, ${attempts}번 시도)`,
+          `${label}에 닿지 못했다(${networkCauseOf(error)}, ${stage}, ${durationsOf(elapsedMs)}, ${elapsedMs.length}번 시도)`,
         );
       }
+      elapsedMs.push(this.now() - startedAt);
       if (!LH_TRANSIENT_HTTP_STATUSES.includes(response.status) || !canRetry()) break;
-      await this.sleepFn(LH_TRANSIENT_RETRY_BASE_MS * 2 ** (attempts - 1));
+      await waitBeforeRetry();
     }
     if (!response.ok) {
-      throw new LhApiError(`HTTP_${response.status}`, `${label}가 ${response.status}로 응답했다(${attempts}번 시도)`);
+      throw new LhApiError(
+        `HTTP_${response.status}`,
+        `${label}가 ${response.status}로 응답했다(${durationsOf(elapsedMs)}, ${elapsedMs.length}번 시도)`,
+      );
     }
     let json: unknown;
     try {

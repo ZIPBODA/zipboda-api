@@ -10,6 +10,9 @@ const fakeFetch = (body: string, status = 200) =>
 
 const noSleep = () => jest.fn<(ms: number) => Promise<void>>(() => Promise.resolve());
 
+/** 시도마다 걸린 시간을 0으로 고정해 메시지 단언이 실제 시계에 흔들리지 않게 */
+const frozenClock = () => 0;
+
 const LIST_QUERY = { region: '11', upperType: '06', from: '20250101', to: '20261106', page: 1 };
 
 const expectNoKey = (error: unknown) => {
@@ -127,11 +130,11 @@ describe('LH API 클라이언트', () => {
 
     it('세 번 모두 끊기면 원인 코드·끊긴 단계·시도 횟수를 남기고 실패한다', async () => {
       const fetchFn = jest.fn<Fetch>(() => Promise.reject(resetError()));
-      const error = await failureOf(new LhApiClient(SERVICE_KEY, fetchFn, noSleep()));
+      const error = await failureOf(new LhApiClient(SERVICE_KEY, fetchFn, noSleep(), frozenClock));
       expectNoKey(error);
       expect(error).toMatchObject({
         code: 'NETWORK',
-        message: 'LH 목록 API에 닿지 못했다(TypeError ECONNRESET, 응답 전, 3번 시도)',
+        message: 'LH 목록 API에 닿지 못했다(TypeError ECONNRESET, 응답 전, 0·0·0초, 3번 시도)',
       });
       expect(fetchFn).toHaveBeenCalledTimes(3);
     });
@@ -146,9 +149,9 @@ describe('LH API 클라이언트', () => {
       ]);
 
       const alwaysBroken = jest.fn<Fetch>(() => Promise.resolve(brokenBody()));
-      expect(await failureOf(new LhApiClient(SERVICE_KEY, alwaysBroken, noSleep()))).toMatchObject({
+      expect(await failureOf(new LhApiClient(SERVICE_KEY, alwaysBroken, noSleep(), frozenClock))).toMatchObject({
         code: 'NETWORK',
-        message: 'LH 목록 API에 닿지 못했다(TypeError ECONNRESET, 본문 중, 3번 시도)',
+        message: 'LH 목록 API에 닿지 못했다(TypeError ECONNRESET, 본문 중, 0·0·0초, 3번 시도)',
       });
     });
 
@@ -165,9 +168,9 @@ describe('LH API 클라이언트', () => {
 
     it('일시적 서버 오류가 세 번 이어지면 시도 횟수와 함께 실패하고, 404는 다시 부르지 않는다', async () => {
       const unavailable = fakeFetch('Service Unavailable', 503);
-      expect(await failureOf(new LhApiClient(SERVICE_KEY, unavailable, noSleep()))).toMatchObject({
+      expect(await failureOf(new LhApiClient(SERVICE_KEY, unavailable, noSleep(), frozenClock))).toMatchObject({
         code: 'HTTP_503',
-        message: 'LH 목록 API가 503로 응답했다(3번 시도)',
+        message: 'LH 목록 API가 503로 응답했다(0·0·0초, 3번 시도)',
       });
       expect(unavailable).toHaveBeenCalledTimes(3);
 
@@ -176,7 +179,7 @@ describe('LH API 클라이언트', () => {
       expect(notFound).toHaveBeenCalledTimes(1);
     });
 
-    it('10초 넘게 걸린 뒤 실패한 시도(시간 초과·느린 504)는 원천이 멈춘 것으로 보고 다시 부르지 않는다', async () => {
+    it('10초 이상 걸린 뒤 실패한 시도(시간 초과·느린 504)는 원천이 멈춘 것으로 보고 다시 부르지 않는다', async () => {
       let clock = 0;
       const now = () => clock;
       const hanging = jest.fn<Fetch>(() => {
@@ -185,7 +188,7 @@ describe('LH API 클라이언트', () => {
       });
       expect(await failureOf(new LhApiClient(SERVICE_KEY, hanging, noSleep(), now))).toMatchObject({
         code: 'NETWORK',
-        message: 'LH 목록 API에 닿지 못했다(TimeoutError, 응답 전, 1번 시도)',
+        message: 'LH 목록 API에 닿지 못했다(TimeoutError, 응답 전, 60초, 1번 시도)',
       });
       expect(hanging).toHaveBeenCalledTimes(1);
 
@@ -195,8 +198,43 @@ describe('LH API 클라이언트', () => {
       });
       expect(await failureOf(new LhApiClient(SERVICE_KEY, slowGateway, noSleep(), now))).toMatchObject({
         code: 'HTTP_504',
+        message: 'LH 목록 API가 504로 응답했다(30초, 1번 시도)',
       });
       expect(slowGateway).toHaveBeenCalledTimes(1);
+    });
+
+    it('느린 실패는 연결이 닫힌 경우도 다시 부르지 않고, 시도마다 걸린 초를 남긴다', async () => {
+      let clock = 0;
+      const now = () => clock;
+      const socketClosed = () =>
+        new TypeError('fetch failed', {
+          cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+        });
+      const slowlyClosing = jest.fn<Fetch>(() => {
+        clock += 15_000;
+        return Promise.reject(socketClosed());
+      });
+      expect(await failureOf(new LhApiClient(SERVICE_KEY, slowlyClosing, noSleep(), now))).toMatchObject({
+        code: 'NETWORK',
+        message: 'LH 목록 API에 닿지 못했다(TypeError UND_ERR_SOCKET, 응답 전, 15초, 1번 시도)',
+      });
+      expect(slowlyClosing).toHaveBeenCalledTimes(1);
+
+      // 9,999ms는 빠른 실패라 다시 부르고, 10,000ms는 느린 실패라 시도 한도(3번)가 남아도 멈춘다
+      const atBoundary = jest
+        .fn<Fetch>()
+        .mockImplementationOnce(() => {
+          clock += 9_999;
+          return Promise.reject(socketClosed());
+        })
+        .mockImplementationOnce(() => {
+          clock += 10_000;
+          return Promise.reject(socketClosed());
+        });
+      expect(await failureOf(new LhApiClient(SERVICE_KEY, atBoundary, noSleep(), now))).toMatchObject({
+        message: 'LH 목록 API에 닿지 못했다(TypeError UND_ERR_SOCKET, 응답 전, 9·10초, 2번 시도)',
+      });
+      expect(atBoundary).toHaveBeenCalledTimes(2);
     });
 
     it('상세·공급정보 중 하나가 실패하면 남은 쪽은 취소하고 다시 부르지 않는다', async () => {
