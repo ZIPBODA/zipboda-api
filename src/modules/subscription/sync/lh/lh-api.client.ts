@@ -1,4 +1,15 @@
-import { LH_API_URL, LH_IMAGE_TIMEOUT_MS, LH_PAGE_SIZE, LH_SUCCESS_CODE, LH_TIMEOUT_MS } from './lh.constants.js';
+import { networkCauseOf } from '../network-error.js';
+import {
+  LH_API_URL,
+  LH_IMAGE_TIMEOUT_MS,
+  LH_PAGE_SIZE,
+  LH_SUCCESS_CODE,
+  LH_TIMEOUT_MS,
+  LH_TRANSIENT_HTTP_STATUSES,
+  LH_TRANSIENT_MAX_RETRIES,
+  LH_TRANSIENT_RETRY_BASE_MS,
+  LH_TRANSIENT_SLOW_FAILURE_MS,
+} from './lh.constants.js';
 import { datasetsOf, type LhNoticeBundle, type LhRow } from './lh-raw.js';
 
 /** 요청 주소에 인증키가 들어 있어, 오류에는 주소·원문 대신 원천이 준 오류 코드만 싣는다 */
@@ -24,6 +35,9 @@ export interface LhListQuery {
 }
 
 type FetchFn = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+type SleepFn = (ms: number) => Promise<void>;
+
+const sleep: SleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type LhApiName = keyof typeof LH_API_URL;
 
@@ -40,6 +54,8 @@ export class LhApiClient {
   constructor(
     private readonly serviceKey: string,
     private readonly fetchFn: FetchFn = (url, init) => fetch(url, init),
+    private readonly sleepFn: SleepFn = sleep,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /** 공고 목록 한 쪽. 쪽 크기(LH_PAGE_SIZE)보다 적게 오면 마지막 쪽이다 */
@@ -65,7 +81,14 @@ export class LhApiClient {
       UPP_AIS_TP_CD: notice.UPP_AIS_TP_CD ?? '',
       AIS_TP_CD: notice.AIS_TP_CD ?? '',
     };
-    const [detail, supply] = await Promise.all([this.request('DETAIL', params), this.request('SUPPLY', params)]);
+    // 한쪽이 실패하면 묶음 전체가 실패라, 남은 쪽의 요청·재시도를 멈춰 버려질 호출이 한도와 시간을 쓰지 않게 한다
+    const sibling = new AbortController();
+    const requestOrCancelSibling = (api: LhApiName) =>
+      this.request(api, params, sibling.signal).catch((error: unknown) => {
+        sibling.abort();
+        throw error;
+      });
+    const [detail, supply] = await Promise.all([requestOrCancelSibling('DETAIL'), requestOrCancelSibling('SUPPLY')]);
     return { queryRegion, notice, detail, supply };
   }
 
@@ -77,10 +100,7 @@ export class LhApiClient {
       response = await this.fetchFn(url, { signal: AbortSignal.timeout(LH_IMAGE_TIMEOUT_MS) });
       text = await response.text();
     } catch (error) {
-      throw new LhApiError(
-        'NETWORK',
-        `LH 단지 사진 보기 페이지에 닿지 못했다(${error instanceof Error ? error.name : 'unknown'})`,
-      );
+      throw new LhApiError('NETWORK', `LH 단지 사진 보기 페이지에 닿지 못했다(${networkCauseOf(error)})`);
     }
     if (!response.ok)
       throw new LhApiError(`HTTP_${response.status}`, `LH 단지 사진 보기 페이지가 ${response.status}로 응답했다`);
@@ -89,19 +109,43 @@ export class LhApiClient {
     return text;
   }
 
-  private async request(api: LhApiName, params: Record<string, string>): Promise<unknown> {
+  private async request(api: LhApiName, params: Record<string, string>, cancel?: AbortSignal): Promise<unknown> {
     const label = `LH ${LH_API_LABEL[api]} API`;
-    const query = new URLSearchParams({ serviceKey: this.serviceKey, ...params });
+    const url = `${LH_API_URL[api]}?${new URLSearchParams({ serviceKey: this.serviceKey, ...params })}`;
     let text: string;
     let response: Response;
-    try {
-      response = await this.fetchFn(`${LH_API_URL[api]}?${query}`, { signal: AbortSignal.timeout(LH_TIMEOUT_MS) });
-      text = await response.text();
-    } catch (error) {
-      // 네트워크 오류 메시지에 요청 주소가 실릴 수 있어 오류 이름만 남긴다
-      throw new LhApiError('NETWORK', `${label}에 닿지 못했다(${error instanceof Error ? error.name : 'unknown'})`);
+    let attempts = 0;
+    for (;;) {
+      attempts += 1;
+      const startedAt = this.now();
+      const timeout = AbortSignal.timeout(LH_TIMEOUT_MS);
+      const signal = cancel === undefined ? timeout : AbortSignal.any([cancel, timeout]);
+      const canRetry = () =>
+        attempts <= LH_TRANSIENT_MAX_RETRIES &&
+        this.now() - startedAt < LH_TRANSIENT_SLOW_FAILURE_MS &&
+        cancel?.aborted !== true;
+      // 응답을 받기 전에 끊겼는지 본문을 받다 끊겼는지가 원인을 좁히는 단서라 함께 남긴다
+      let stage = '응답 전';
+      try {
+        response = await this.fetchFn(url, { signal });
+        stage = '본문 중';
+        text = await response.text();
+      } catch (error) {
+        if (canRetry()) {
+          await this.sleepFn(LH_TRANSIENT_RETRY_BASE_MS * 2 ** (attempts - 1));
+          continue;
+        }
+        throw new LhApiError(
+          'NETWORK',
+          `${label}에 닿지 못했다(${networkCauseOf(error)}, ${stage}, ${attempts}번 시도)`,
+        );
+      }
+      if (!LH_TRANSIENT_HTTP_STATUSES.includes(response.status) || !canRetry()) break;
+      await this.sleepFn(LH_TRANSIENT_RETRY_BASE_MS * 2 ** (attempts - 1));
     }
-    if (!response.ok) throw new LhApiError(`HTTP_${response.status}`, `${label}가 ${response.status}로 응답했다`);
+    if (!response.ok) {
+      throw new LhApiError(`HTTP_${response.status}`, `${label}가 ${response.status}로 응답했다(${attempts}번 시도)`);
+    }
     let json: unknown;
     try {
       json = JSON.parse(text);
