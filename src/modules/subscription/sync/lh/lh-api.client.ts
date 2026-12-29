@@ -54,7 +54,7 @@ type LhApiName = keyof typeof LH_API_URL;
 const LH_API_LABEL: Readonly<Record<LhApiName, string>> = { LIST: '목록', DETAIL: '상세', SUPPLY: '공급정보' };
 
 /** data.go.kr은 인증 실패 등을 JSON이 아니라 XML(returnAuthMsg)로 돌려준다 */
-const gatewayErrorOf = (text: string): string =>
+export const gatewayErrorOf = (text: string): string =>
   text.match(/<returnAuthMsg>([^<]+)<\/returnAuthMsg>/)?.[1] ??
   text.match(/<errMsg>([^<]+)<\/errMsg>/)?.[1] ??
   'UNKNOWN';

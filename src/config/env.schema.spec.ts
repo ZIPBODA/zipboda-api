@@ -40,4 +40,8 @@ describe('환경 변수 검사', () => {
     );
     expect(() => validateEnv({ ...REQUIRED, PII_HASH_KEY: REQUIRED.PII_ENCRYPTION_KEY })).toThrow(/PII_HASH_KEY/);
   });
+
+  it('임시 진단용 변수는 비어 있어도(.env.example 그대로) 기동을 막지 않는다', () => {
+    expect(() => validateEnv({ ...REQUIRED, LH_PROBE_SECRET: '', PUBLIC_DATA_SERVICE_KEY: '' })).not.toThrow();
+  });
 });
