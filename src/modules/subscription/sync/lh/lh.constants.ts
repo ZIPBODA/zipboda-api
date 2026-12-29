@@ -16,7 +16,7 @@ export const LH_TRANSIENT_MAX_RETRIES = 2;
 export const LH_TRANSIENT_RETRY_BASE_MS = 2_000;
 export const LH_TRANSIENT_HTTP_STATUSES: readonly number[] = [502, 503, 504];
 /**
- * 이보다 오래 걸린 뒤 실패한 시도(시간 초과, 게이트웨이의 504 SERVICETIMEOUT 등)는 원천이 멈춘 것으로 보고 다시 부르지 않는다 —
+ * 이 시간 이상 걸린 뒤 실패한 시도(시간 초과, 게이트웨이의 504 SERVICETIMEOUT 등)는 원천이 멈춘 것으로 보고 다시 부르지 않는다 —
  * 공고마다 몇 분씩 붙잡히지 않게
  */
 export const LH_TRANSIENT_SLOW_FAILURE_MS = 10_000;
