@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { UserRole } from '@/common/constants/interface-codes.js';
 import type { Prisma } from '@/database/generated/client.js';
 import { PrismaService } from '@/database/prisma.service.js';
-import { LOGIN_LOCK_THRESHOLD, type AgreementChannel } from './constants.js';
+import { LOGIN_LOCK_THRESHOLD, PASSWORD_RESET_LOCK_PREFIX, type AgreementChannel } from './constants.js';
 
 const withRoles = { roles: { select: { role: true } } } as const satisfies Prisma.UserInclude;
 
@@ -11,6 +11,25 @@ export type UserWithRoles = Prisma.UserGetPayload<{ include: typeof withRoles }>
 const withOwner = { user: { include: withRoles } } as const satisfies Prisma.RefreshTokenInclude;
 
 export type RefreshTokenWithOwner = Prisma.RefreshTokenGetPayload<{ include: typeof withOwner }>;
+
+const withResetOwner = { user: { include: withRoles } } as const satisfies Prisma.PasswordResetTokenInclude;
+
+export type ResetLinkWithOwner = Prisma.PasswordResetTokenGetPayload<{ include: typeof withResetOwner }>;
+
+export interface NewResetLink {
+  userId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  createdAt: Date;
+}
+
+export interface ProfileChanges {
+  nickname: string;
+  bio: string | null;
+  interests: string[];
+  /** 번호가 바뀔 때만 준다 — 인증은 번호에 붙어 있어 함께 비운다 */
+  phone?: { phoneEnc: Uint8Array<ArrayBuffer>; phoneHash: string };
+}
 
 export interface NewMember {
   email: string;
@@ -139,6 +158,52 @@ export class AuthRepository {
     await this.prisma.refreshToken.updateMany({
       where: { userId, familyId, revokedAt: null },
       data: { revokedAt: now },
+    });
+  }
+
+  async lockResetRequests(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${PASSWORD_RESET_LOCK_PREFIX + userId}, 0))`;
+  }
+
+  findResetLinksSince(tx: Prisma.TransactionClient, userId: string, since: Date): Promise<{ createdAt: Date }[]> {
+    return tx.passwordResetToken.findMany({
+      where: { userId, createdAt: { gt: since } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+  }
+
+  async createResetLink(tx: Prisma.TransactionClient, link: NewResetLink): Promise<void> {
+    await tx.passwordResetToken.create({ data: link });
+  }
+
+  findResetLink(tokenHash: string): Promise<ResetLinkWithOwner | null> {
+    return this.prisma.passwordResetToken.findUnique({ where: { tokenHash }, include: withResetOwner });
+  }
+
+  /** 링크는 한 번만 쓴다. 0이면 다른 요청이 먼저 썼다 */
+  async claimResetLink(tx: Prisma.TransactionClient, id: string, now: Date): Promise<boolean> {
+    const { count } = await tx.passwordResetToken.updateMany({ where: { id, usedAt: null }, data: { usedAt: now } });
+    return count === 1;
+  }
+
+  /** refresh는 모두 폐기한다 — 이미 발급한 access 토큰은 만료(15분)까지 남는다(ERD §5 규칙 25) */
+  async replacePassword(tx: Prisma.TransactionClient, userId: string, passwordHash: string, now: Date): Promise<void> {
+    await tx.user.update({ where: { id: userId }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } });
+    await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+    await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+  }
+
+  updateProfile(tx: Prisma.TransactionClient, userId: string, changes: ProfileChanges): Promise<UserWithRoles> {
+    return tx.user.update({
+      where: { id: userId },
+      data: {
+        nickname: changes.nickname,
+        bio: changes.bio,
+        interests: changes.interests,
+        ...(changes.phone ? { ...changes.phone, phoneVerifiedAt: null } : {}),
+      },
+      include: withRoles,
     });
   }
 }
