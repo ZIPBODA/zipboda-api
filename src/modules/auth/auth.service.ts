@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { REFRESH_REUSE_GRACE_MS, REFRESH_TOKEN_TTL_MS } from '@/common/constants/auth-tokens.js';
 import { PRISMA_UNIQUE_VIOLATION } from '@/common/constants/database.js';
-import { highestRoleOf, isUserRole, UserRole } from '@/common/constants/interface-codes.js';
+import { highestRoleOf, UserRole } from '@/common/constants/interface-codes.js';
 import type { ClientMeta } from '@/common/decorators/client-meta.decorator.js';
 import { AppException } from '@/common/errors/app.exception.js';
 import { AccessTokenService, type AccessTokenClaims } from '@/common/security/access-token.service.js';
@@ -13,6 +13,7 @@ import { Prisma } from '@/database/generated/client.js';
 import { PrismaService } from '@/database/prisma.service.js';
 import { AuditLogService } from '@/modules/audit/audit-log.service.js';
 import { AuditAction, AuditTarget } from '@/modules/audit/constants.js';
+import { auditEntryOf } from './auth-audit.js';
 import { AuthRepository, type RefreshTokenWithOwner, type UserWithRoles } from './auth.repository.js';
 import { AgreementChannel, DUMMY_PASSWORD_BYTES, LOGIN_LOCK_DURATION_MS, TermsType } from './constants.js';
 import type { LoginRequest, SignupAgreements, SignupRequest, TokenRefreshRequest } from './dto/auth.request.js';
@@ -23,11 +24,9 @@ import type {
   SignupResponse,
   TokenPairResponse,
 } from './dto/auth.response.js';
-import { toAuthUserResponse } from './mappers/auth-user.mapper.js';
+import { rolesOf, toAuthUserResponse } from './mappers/auth-user.mapper.js';
 import { hashOpaqueToken, newOpaqueToken } from './opaque-token.js';
 import { hashPassword, verifyPassword } from './password.js';
-
-const rolesOf = (user: UserWithRoles): UserRole[] => user.roles.map(({ role }) => role).filter(isUserRole);
 
 const agreedOf = (agreements: SignupAgreements, type: TermsType): boolean => {
   switch (type) {
@@ -210,13 +209,7 @@ export class AuthService {
   }
 
   private async recordForUser(action: AuditAction, user: UserWithRoles | null, client: ClientMeta): Promise<void> {
-    await this.audit.record({
-      action,
-      actorUserId: user?.id ?? null,
-      actorRole: user ? highestRoleOf(rolesOf(user)) : null,
-      target: user ? { type: AuditTarget.USER, id: user.id } : undefined,
-      client,
-    });
+    await this.audit.record(auditEntryOf(action, user, client));
   }
 
   private userResponseOf(user: UserWithRoles): AuthUserResponse {

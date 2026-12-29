@@ -6,6 +6,9 @@ export const AuditAction = {
   LOGIN_LOCKED: 'LOGIN_LOCKED',
   LOGOUT: 'LOGOUT',
   TOKEN_REUSE: 'TOKEN_REUSE',
+  PASSWORD_RESET_REQUESTED: 'PASSWORD_RESET_REQUESTED',
+  PASSWORD_RESET: 'PASSWORD_RESET',
+  PROFILE_UPDATED: 'PROFILE_UPDATED',
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];
 

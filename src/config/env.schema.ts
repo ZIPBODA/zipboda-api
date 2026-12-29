@@ -27,12 +27,16 @@ const base64Key = (description: string, isValidLength: (bytes: number) => boolea
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Vercel이 배포마다 넣고 운영 배포만 production이다(로컬·CI에는 없다)
+    VERCEL_ENV: z.enum(['production', 'preview', 'development']).optional(),
     PORT: z.coerce.number().int().positive().default(DEFAULT_PORT),
     DATABASE_URL: z.string().min(1),
     CORS_ORIGINS: commaSeparated,
     JWT_ACCESS_SECRET: z.string().min(MIN_JWT_SECRET_LENGTH),
     PII_ENCRYPTION_KEY: base64Key('base64로 32바이트여야 합니다', (bytes) => bytes === AES_256_KEY_BYTES),
     PII_HASH_KEY: base64Key('base64로 32바이트 이상이어야 합니다', (bytes) => bytes >= MIN_HMAC_KEY_BYTES),
+    // 메일 속 비밀번호 재설정 링크가 web 화면을 가리킨다 — http(s)만 받고(javascript: 같은 주소가 링크가 되지 않게), 끝의 '/'는 버려 경로를 이을 때 겹치지 않게 한다
+    WEB_BASE_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, '')),
     // 매일 예약 수집(Vercel Cron) 전용. 비어 있어도 기동은 막지 않는다 — 비밀값이 없으면 수집 경로가 닫히고, 카카오 키가 없으면 좌표만 건너뛴다
     CRON_SECRET: z.string().optional(),
     DATA_GO_KR_SERVICE_KEY: z.string().optional(),

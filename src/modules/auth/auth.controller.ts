@@ -4,12 +4,22 @@ import { ClientMetaOf, type ClientMeta } from '@/common/decorators/client-meta.d
 import { CurrentAuth } from '@/common/decorators/current-auth.decorator.js';
 import type { AccessTokenClaims } from '@/common/security/access-token.service.js';
 import { AuthService } from './auth.service.js';
-import { LoginRequest, SignupRequest, TokenRefreshRequest } from './dto/auth.request.js';
+import {
+  LoginRequest,
+  PasswordResetLinkRequest,
+  PasswordResetRequest,
+  SignupRequest,
+  TokenRefreshRequest,
+} from './dto/auth.request.js';
 import type { LoginResponse, MeResponse, SignupResponse, TokenPairResponse } from './dto/auth.response.js';
+import { PasswordResetService } from './password-reset.service.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService,
+  ) {}
 
   /** API-001 회원가입 */
   @Post('signup')
@@ -44,5 +54,19 @@ export class AuthController {
   @Auth()
   me(@CurrentAuth() auth: AccessTokenClaims): Promise<MeResponse> {
     return this.authService.me(auth);
+  }
+
+  /** 비밀번호 재설정 링크 요청(정의서 미등록) */
+  @Post('password/reset-request')
+  @HttpCode(HttpStatus.OK)
+  requestPasswordReset(@Body() body: PasswordResetLinkRequest, @ClientMetaOf() client: ClientMeta): Promise<null> {
+    return this.passwordResetService.requestLink(body, client);
+  }
+
+  /** API-006 비밀번호 재설정 */
+  @Post('password/reset')
+  @HttpCode(HttpStatus.OK)
+  resetPassword(@Body() body: PasswordResetRequest, @ClientMetaOf() client: ClientMeta): Promise<null> {
+    return this.passwordResetService.reset(body, client);
   }
 }

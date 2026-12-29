@@ -36,6 +36,7 @@ jobs:
       JWT_ACCESS_SECRET: zipboda-ci-only-access-token-signing-secret
       PII_ENCRYPTION_KEY: HCHK0ag/ePTiKkTQHkncryWbkznhFBmzwppp9dHsM2k=
       PII_HASH_KEY: 3mfujTK9RH/nFoR+ot2pSf+eh3e1S4HfhWc+36vXTsg=
+      WEB_BASE_URL: http://localhost:3001
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
